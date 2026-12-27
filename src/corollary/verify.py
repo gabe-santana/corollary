@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from .belief import SourceKind, Status, format_value, utcnow, values_equal
+from .belief import Source, SourceKind, Status, format_value, utcnow, values_equal
 from .errors import FormulaError, VerificationError
 from .formula import evaluate
 from .justification import JustificationKind
@@ -130,6 +130,11 @@ def _antecedent_steps(step: ProofStep, by_ref: Mapping[str, ProofStep]) -> list[
     return [by_ref[a] for a in step.antecedents if a in by_ref]
 
 
+def _source(step: ProofStep) -> Source:
+    j = step.justification
+    return j.source if j is not None and j.source is not None else step.belief.source
+
+
 class StructureCheck:
     """Every antecedent is part of the proof, every step was ``IN``, and (given a belief base)
     every step is *still* ``IN``, so a stale answer cannot pass."""
@@ -165,9 +170,7 @@ class GroundingCheck:
     def run(self, proof: Proof, ctx: VerificationContext) -> list[CheckResult]:
         failures = []
         for step in proof.premises:
-            source = (
-                step.justification.source if step.justification and step.justification.source else step.belief.source
-            )
+            source = _source(step)
             if source.grounded:
                 continue
             if source.kind is SourceKind.ASSUMPTION:
@@ -253,8 +256,7 @@ class CitationCheck:
         failures = []
         checked = 0
         for step in proof.premises:
-            j = step.justification
-            source = j.source if j is not None and j.source is not None else step.belief.source
+            source = _source(step)
             if source.kind is not SourceKind.DOCUMENT:
                 continue
             checked += 1
@@ -276,9 +278,12 @@ class CitationCheck:
                     )
                 )
                 continue
+            decimal = ctx.kb.document_decimal(source.name) if ctx.kb is not None else "."
             if not contains_quote(text, quote):
                 failures.append(CheckResult(self.name, False, f"quote not found in {source.name!r}", step.ref))
-            elif isinstance(step.belief.value, (int, float, str)) and not value_in_text(step.belief.value, quote):
+            elif isinstance(step.belief.value, (int, float, str)) and not value_in_text(
+                step.belief.value, quote, decimal=decimal
+            ):
                 failures.append(
                     CheckResult(self.name, False, f"quote does not state {format_value(step.belief.value)}", step.ref)
                 )
@@ -348,13 +353,21 @@ class NumericProvenanceCheck:
             candidates = [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
             # Numbers also count as supported when they appear in an antecedent's claim, key or text
             # value: identifiers ("order:1043:status") and names ("iPhone 15") aren't figures.
-            context_text = [step.belief.key]
+            context_text = [(step.belief.key, ".")]
+            document_decimals = set()
             for s in antecedents:
-                context_text += [s.belief.claim, s.belief.key]
+                source = _source(s)
+                decimal = "."
+                if source.kind is SourceKind.DOCUMENT and ctx.kb is not None:
+                    decimal = ctx.kb.document_decimal(source.name)
+                    document_decimals.add(decimal)
+                context_text += [(s.belief.claim, decimal), (s.belief.key, ".")]
                 if isinstance(s.belief.value, str):
-                    context_text.append(s.belief.value)
-            context_numbers = {n for text_part in context_text for n, _ in numbers_in(text_part)}
-            for figure in figures_in(str(text), skip_dates=True):
+                    context_text.append((s.belief.value, decimal))
+            context_numbers = {n for part, sep in context_text for n, _ in numbers_in(part, decimal=sep)}
+            # A claim can combine documents. Only inherit a comma when the cited documents agree.
+            claim_decimal = "," if document_decimals == {","} else "."
+            for figure in figures_in(str(text), skip_dates=True, decimal=claim_decimal):
                 number = figure.value
                 if self._ignored(number, figure.decimals):
                     continue

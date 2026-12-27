@@ -122,6 +122,23 @@ def test_numeric_provenance_warns_on_unsupported_numbers(kb: BeliefBase) -> None
     assert [w.message for w in report.warnings] == ["states 4.4, which does not follow from its antecedents"]
 
 
+def test_provenance_uses_the_document_separator_for_values_and_model_claims(kb: BeliefBase) -> None:
+    kb.add_document("br", "Total 1.234,56", decimal=",")
+    kb.cite("total", "Total 1.234,56", document="br", quote="Total 1.234,56")
+    kb.justify("summary", "ok", antecedents=["total"], source="model:m", claim="Total 1.234,56 ou 1.234,57.")
+    report = kb.proof("summary").verify(kb, checks=[NumericProvenanceCheck()])
+    assert [w.message for w in report.warnings] == ["states 1234.57, which does not follow from its antecedents"]
+
+
+def test_provenance_keeps_mixed_documents_separate(kb: BeliefBase) -> None:
+    kb.add_document("br", "Total 1.234,56", decimal=",")
+    kb.add_document("us", "Tax 22.34")
+    kb.cite("total", "Total 1.234,56", document="br", quote="Total 1.234,56")
+    kb.cite("tax", "Tax 22.34", document="us", quote="Tax 22.34")
+    kb.justify("summary", "ok", antecedents=["total", "tax"], source="model:m", claim="Total 1,234.56, tax 22.34.")
+    assert kb.proof("summary").verify(kb, checks=[NumericProvenanceCheck()]).warnings == []
+
+
 def test_custom_checks_and_report_text(revenue_kb: BeliefBase) -> None:
     class AlwaysFails:
         name = "custom"

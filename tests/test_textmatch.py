@@ -26,6 +26,25 @@ def test_numbers_in() -> None:
     ]
 
 
+def test_decimal_comma_preserves_precision_grouping_and_units() -> None:
+    assert numbers_in("1,234") == [(1234.0, 0)]
+    assert numbers_in("1,234", decimal=",") == [(1.234, 3)]
+    assert numbers_in("R$ 4,3 bilhões e 1.234,56", decimal=",") == [(4.3, 1), (1234.56, 2)]
+    assert figures_in("Em 23.03.2026, −1.234.567,80 e ,5% ou 1,20e3", decimal=",", skip_dates=True) == [
+        Figure(-1234567.8, 2),
+        Figure(0.5, 1, (1.0, 100.0)),
+        Figure(1200.0, 2),
+    ]
+
+
+def test_decimal_comma_does_not_support_parts_of_a_number() -> None:
+    assert value_in_text(4.3e9, "R$ 4,3 bilhões", decimal=",")
+    assert not value_in_text(4.1e9, "R$ 4,3 bilhões", decimal=",")
+    assert value_in_text("1234.56", "1.234,56", decimal=",")
+    assert not value_in_text("56", "1.234,56", decimal=",")
+    assert not value_in_text(56, "1.234,56", decimal=",")
+
+
 @pytest.mark.parametrize(
     ("value", "text", "expected"),
     [

@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `BeliefBase.add_document(..., decimal=",")` lets citations and numeric provenance checks read
+  figures such as `1.234,56`. Saved bases retain the separator for each document.
 - `BeliefBase.correct(key_or_belief, value, *, source=None, reason="", fault="none", **assert_kwargs)`
   retracts the current revision and asserts the new value in one call, instead of two.  `source`
   defaults to the corrected revision's own source. Built on `assert_(supersede=True)`'s own

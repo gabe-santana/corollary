@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 _WS = re.compile(r"\s+")
+_SWAP_SEPARATORS = str.maketrans(".,", ",.")
 # Matches 4.1, 4,100,000,000, -3.5, .5, 1e9 and similar; the thousands separators are stripped later.
 _NUMBER = re.compile(r"(?<![\w.])[-+]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?")
 # A unit right after a number says how the number is scaled: "4.1 billion", "$4.1B", "9.76%".
@@ -69,14 +70,26 @@ def contains_quote(document: str, quote: str) -> bool:
     return bool(q) and q in normalize(document)
 
 
-def figures_in(text: str, *, skip_dates: bool = False) -> list[Figure]:
+def check_decimal(decimal: str) -> None:
+    """Reject unsupported decimal separators before registering or reading a document."""
+    if decimal not in (".", ","):
+        raise ValueError("decimal must be '.' or ','")
+
+
+def figures_in(text: str, *, skip_dates: bool = False, decimal: str = ".") -> list[Figure]:
     """Every number in ``text``, with the scales its unit allows ("4.1 billion" -> 1e-9).
 
-    With ``skip_dates``, dates, times and ordinals are left out.
+    With ``skip_dates``, dates, times and ordinals are left out. Pass ``decimal=","`` to read
+    "1.234,56" as 1234.56.
     """
+    check_decimal(decimal)
     text = text.replace("−", "-")
     if skip_dates:
         text = _NOT_FIGURES.sub(" ", text)
+    if decimal == ",":
+        # Keep date punctuation intact until after date removal, then reuse the same
+        # number grammar, precision calculation and unit offsets for both formats.
+        text = text.translate(_SWAP_SEPARATORS)
     found: list[Figure] = []
     for match in _NUMBER.finditer(text):
         raw = match.group(0).replace(",", "")
@@ -103,9 +116,9 @@ def _unit_scales(unit: str) -> tuple[float, ...]:
     return tuple(s for s in _MAGNITUDES if s >= scale)
 
 
-def numbers_in(text: str) -> list[tuple[float, int]]:
+def numbers_in(text: str, *, decimal: str = ".") -> list[tuple[float, int]]:
     """Every number in ``text`` as ``(value, decimals)``, where ``decimals`` is the stated precision."""
-    return [(f.value, f.decimals) for f in figures_in(text)]
+    return [(f.value, f.decimals) for f in figures_in(text, decimal=decimal)]
 
 
 def number_matches(
@@ -129,18 +142,22 @@ def figure_matches(figure: Figure, candidates: Iterable[float]) -> bool:
     return number_matches(figure.value, figure.decimals, candidates, figure.scales)
 
 
-def value_in_text(value: Any, text: str) -> bool:
+def value_in_text(value: Any, text: str, *, decimal: str = ".") -> bool:
     """Whether ``value`` is stated in ``text``: as a number (at a scale its unit allows), or as a
     word or phrase."""
     if isinstance(value, bool):
         return _contains_phrase(text, str(value))
     if isinstance(value, (int, float)):
-        return any(figure_matches(f, [float(value)]) for f in figures_in(text))
+        return any(figure_matches(f, [float(value)]) for f in figures_in(text, decimal=decimal))
     if isinstance(value, str):
-        if _contains_phrase(text, value):
+        # In comma-formatted quotes, a numeric string such as "56" must not pass the
+        # whole-word check just because it appears after the comma in "1.234,56".
+        number = _as_number(value.translate(_SWAP_SEPARATORS)) if decimal == "," else None
+        if number is None and _contains_phrase(text, value):
             return True
-        number = _as_number(value)  # "4.3" is stated by "$4.3bn" as much as 4.3 is
-        return number is not None and any(figure_matches(f, [number]) for f in figures_in(text))
+        if number is None:
+            number = _as_number(value)  # Also accept canonical numeric strings like "1234.56".
+        return number is not None and any(figure_matches(f, [number]) for f in figures_in(text, decimal=decimal))
     return False
 
 

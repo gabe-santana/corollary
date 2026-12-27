@@ -467,6 +467,22 @@ def test_cite_checks_quote_and_value(kb: BeliefBase) -> None:
         kb.add_document("", "text")
 
 
+def test_document_decimals_are_independent_and_checked_before_replacing_text(kb: BeliefBase) -> None:
+    quote = "1,234%"
+    kb.add_document("us", quote)
+    kb.add_document("br", quote, decimal=",")
+    kb.cite("us:rate", 1234, document="us", quote=quote)
+    kb.cite("br:rate", 1.234, document="br", quote=quote)
+    with pytest.raises(CitationError, match="not stated"):
+        kb.cite("wrong", 1234, document="br", quote=quote)
+    with pytest.raises(ValueError, match="decimal"):
+        kb.add_document("br", "replacement", decimal=":")
+    assert kb.documents == {"us": quote, "br": quote}
+    assert kb.proof("br:rate").verify(kb).ok
+    kb.add_document("br", quote)
+    assert not kb.proof("br:rate").verify(kb).ok
+
+
 # -- queries and views -------------------------------------------------------------------------
 
 

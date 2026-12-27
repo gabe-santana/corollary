@@ -75,6 +75,11 @@ formula computed it), after rounding and at the scale its unit states (`4.1 bill
 Small integers, years, dates, times and ordinals are ignored to keep it quiet on ordinary prose. It warns
 rather than fails, because prose legitimately contains numbers.
 
+When a claim draws on [documents with decimal commas](documents.md#decimal-commas), the check reads
+each cited premise's text using that document's separator. It also reads the model's claim with a
+decimal comma when all directly cited documents use one. With mixed formats or no cited documents,
+the claim uses the default decimal point.
+
 ## The report
 
 ```python

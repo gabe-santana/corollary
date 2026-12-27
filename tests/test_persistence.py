@@ -39,6 +39,21 @@ def test_roundtrip_preserves_graph_and_labels(tmp_path: Path) -> None:
     assert loaded.to_dict() == kb.to_dict()
 
 
+def test_document_decimal_roundtrips_and_older_snapshots_default_to_dot(tmp_path: Path) -> None:
+    kb = BeliefBase()
+    kb.add_document("br", "Total 1.234,56", decimal=",")
+    kb.cite("total", 1234.56, document="br", quote="Total 1.234,56")
+    path = tmp_path / "base.json"
+    kb.save(path)
+    loaded = BeliefBase.load(path)
+    assert loaded.proof("total").verify(loaded).ok
+    loaded.cite("copy", 1234.56, document="br", quote="1.234,56")
+
+    old = BeliefBase().to_dict()
+    old["documents"] = {"us": "1,234%"}
+    BeliefBase.from_dict(old).cite("rate", 1234, document="us", quote="1,234%")
+
+
 def test_loaded_base_keeps_working(tmp_path: Path) -> None:
     path = tmp_path / "beliefs.json"
     build().save(path)

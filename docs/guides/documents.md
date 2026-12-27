@@ -15,6 +15,25 @@ Registered documents are shown to the model in a `# Documents` section of its co
 `Projector(max_document_chars=...)` (50,000 characters by default). Truncation is announced in the
 prompt.
 
+### Decimal commas
+
+By default, `1,234` means 1234. For a document that uses a comma as its decimal separator and periods
+for thousands, pass `decimal=","` when registering the text.
+
+```python
+kb.add_document("filing", "Total de R$ 1.234,56", decimal=",")
+kb.cite("total", 1234.56, document="filing", quote="Total de R$ 1.234,56")
+assert kb.proof("total").verify(kb).ok
+```
+
+In this document, `1,234` means 1.234. Keep the quote exactly as written and pass the numeric value
+as a Python number. The separator affects how checks read the quote. The original text in
+`kb.documents` stays intact.
+
+`kb.document_decimal("filing")` returns the separator. Saving and loading the base preserves it.
+Registering the same name again replaces both the text and its format, so pass `decimal=","` again
+if the new version uses decimal commas. Omitting the option is equivalent to `decimal="."`.
+
 ## Citing
 
 ```python

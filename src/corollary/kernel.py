@@ -50,7 +50,7 @@ from .justification import Justification, JustificationKind
 from .ledger import TrustLedger
 from .proof import Proof
 from .rules import Rule
-from .textmatch import contains_quote, value_in_text
+from .textmatch import check_decimal, contains_quote, value_in_text
 from .trust import TrustPolicy
 
 _FORMAT = "corollary.beliefbase"
@@ -179,6 +179,7 @@ class BeliefBase:
         self._rules: dict[str, Rule] = {}
         self._constraints: dict[str, Constraint] = {}
         self._documents: dict[str, str] = {}
+        self._document_decimals: dict[str, str] = {}
         self._history: list[Event] = []
         self._ids = itertools.count(1)
         # Change tracking between two calls to propagate(): status before the first change.
@@ -303,15 +304,24 @@ class BeliefBase:
         """Assert a working hypothesis. Assumptions are premises the verifier flags as ungrounded."""
         return self.assert_(key, value, source=Source.assumption(by), **kwargs)
 
-    def add_document(self, name: str, text: str) -> None:
+    def add_document(self, name: str, text: str, *, decimal: str = ".") -> None:
         """Register a document so beliefs can cite it and the verifier can check those citations.
 
-        Registering a name again replaces its text. Beliefs cited from the old text are not
-        retracted; the verifier re-checks their quotes against the new text.
+        Use ``decimal=","`` for numbers such as ``1.234,56``. Registering a name again replaces
+        both the text and its number format. The verifier re-checks existing citations against both.
         """
         if not name:
             raise ValueError("document name must not be empty")
+        check_decimal(decimal)
         self._documents[name] = text
+        if decimal == ".":
+            self._document_decimals.pop(name, None)
+        else:
+            self._document_decimals[name] = decimal
+
+    def document_decimal(self, name: str) -> str:
+        """Return the document's decimal separator, defaulting to a period."""
+        return self._document_decimals.get(name, ".")
 
     @property
     def documents(self) -> Mapping[str, str]:
@@ -339,7 +349,11 @@ class BeliefBase:
             raise CitationError(f"unknown document {document!r}; register it with add_document()")
         if not contains_quote(self._documents[document], quote):
             raise CitationError(f"quote not found in {document!r}: {quote!r}")
-        if check_value and isinstance(value, (int, float, str)) and not value_in_text(value, quote):
+        if (
+            check_value
+            and isinstance(value, (int, float, str))
+            and not value_in_text(value, quote, decimal=self.document_decimal(document))
+        ):
             raise CitationError(f"value {format_value(value)} is not stated in the quoted text: {quote!r}")
         return self.assert_(
             key, value, source=Source.document(document, quote=quote), claim=claim, confidence=confidence, **kwargs
@@ -1215,6 +1229,8 @@ class BeliefBase:
                 {"at": e.at.isoformat(), "action": e.action, "ref": e.ref, "detail": e.detail} for e in self._history
             ],
         }
+        if self._document_decimals:
+            data["document_decimals"] = dict(self._document_decimals)
         if self._owns_ledger:
             data["ledger"] = self.ledger.to_dict()
         return data
@@ -1284,7 +1300,9 @@ class BeliefBase:
             if j.id[1:].isdigit():
                 max_id = max(max_id, int(j.id[1:]))
         self._ids = itertools.count(max_id + 1)
-        self._documents = dict(data.get("documents", {}))
+        decimals = data.get("document_decimals", {})
+        for name, text in dict(data.get("documents", {})).items():
+            self.add_document(name, text, decimal=decimals.get(name, "."))
         self._history = [
             Event(datetime.fromisoformat(e["at"]), e["action"], e["ref"], e.get("detail", ""))
             for e in data.get("history", [])
